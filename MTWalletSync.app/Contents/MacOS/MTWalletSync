@@ -1,0 +1,13 @@
+#!/bin/bash
+# MTWallet SMS Sync wrapper
+# This .app exists solely so macOS lets us grant Full Disk Access.
+# launchd launches this app via 'open -a', which runs the Python sync script.
+
+LOG_DIR="$HOME/.mtwallet"
+mkdir -p "$LOG_DIR"
+
+SCRIPT_DIR="$(dirname "$(dirname "$(dirname "$(dirname "$0")")")")"
+PYTHON_PATH="/usr/local/bin/python3"
+SCRIPT_PATH="$SCRIPT_DIR/sms_sync.py"
+
+exec "$PYTHON_PATH" "$SCRIPT_PATH" "$@" >> "$LOG_DIR/launchd-stdout.log" 2>> "$LOG_DIR/launchd-stderr.log"
