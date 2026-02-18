@@ -6,8 +6,20 @@
 LOG_DIR="$HOME/.mtwallet"
 mkdir -p "$LOG_DIR"
 
+# Resolve the repo directory dynamically (4 levels up from this script inside .app bundle)
 SCRIPT_DIR="$(dirname "$(dirname "$(dirname "$(dirname "$0")")")")"
-PYTHON_PATH="/usr/local/bin/python3"
 SCRIPT_PATH="$SCRIPT_DIR/sms_sync.py"
+
+# Find python3 dynamically — works on Intel (/usr/local/bin) and Apple Silicon (/opt/homebrew/bin)
+if command -v python3 &>/dev/null; then
+    PYTHON_PATH="$(command -v python3)"
+elif [ -x "/usr/local/bin/python3" ]; then
+    PYTHON_PATH="/usr/local/bin/python3"
+elif [ -x "/opt/homebrew/bin/python3" ]; then
+    PYTHON_PATH="/opt/homebrew/bin/python3"
+else
+    echo "ERROR: python3 not found" >> "$LOG_DIR/launchd-stderr.log"
+    exit 1
+fi
 
 exec "$PYTHON_PATH" "$SCRIPT_PATH" "$@" >> "$LOG_DIR/launchd-stdout.log" 2>> "$LOG_DIR/launchd-stderr.log"
