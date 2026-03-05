@@ -1,166 +1,77 @@
-# MTWallet SMS Sync (macOS)
+# MTWallet SMS Scraper
 
-Automatically syncs bank SMS from your iPhone → Mac → MTWallet for AI-powered expense tracking.
+Automatically sync bank SMS to your MTWallet for AI-powered expense tracking. 
 
-## How It Works
+## The Backstory
+While building the MT-Wallet project, I initially started with an n8n workflow that scraped financial details through email. However, I soon realized that capturing transactions through SMS is much more effective in India. 
 
-```
+My first approach for SMS was fetching the messages through a macOS desktop app by reading the local `chat.db`. Soon after, I realized I could build automations directly from the iOS Shortcuts app to make API requests straight from the iPhone whenever an SMS is received. I've since shifted primarily to using the Shortcuts approach for its immediacy and reliability.
+
+This repository includes instructions and scripts for **both** approaches.
+
+---
+
+## Approach 1: iOS Shortcuts (Recommended)
+
+This approach runs directly on your iPhone and is split into two independent parts (Producer & Consumer) to ensure no data is lost during network lag or system crashes. I have included the files for the child and master node in this repository.
+
+### The Architecture: Producer & Consumer
+
+#### 1. The Master Node (The Producer)
+* **Trigger:** An iOS Personal Automation (e.g., "When I receive a message").
+* **Role:** Acts as a high-speed "catcher".
+* **Logic:** It extracts the sender and text, cleans the data, and immediately writes a unique file to a local `/Queue/` folder on your iPhone.
+* **Why:** By staying offline and local, it finishes in milliseconds, clearing the "execution slot" for the next incoming message.
+
+#### 2. The Worker (The Consumer)
+* **Trigger:** Called by the Master Node (or can be run on a schedule / manual tap).
+* **Role:** Acts as the "delivery truck".
+* **Logic:** It looks for all files in the `/Queue/` folder, sends them to your Azure backend via a POST request, and deletes them *only* after a successful `200 OK` response.
+* **Why:** If the internet is down, the Worker fails, but the files stay safely in the folder until the next successful run.
+
+### ⚠️ Important: iOS Automation Limitations
+
+Due to Apple's security model, Personal Automations (the triggers that watch for SMS messages in the background) **cannot be exported or shared as files**. 
+
+To use this project, you must manually recreate the Master Node on your device:
+
+1. **Install Worker:** Download and install the Worker shortcut from this repo on your iPhone.
+2. **Create Automation:** Open the Shortcuts app and go to the **Automation** tab. Create a new Message automation (e.g., "When I receive a message from Bank").
+3. **Configure Settings:** Set it to **Run Immediately** and turn off **Notify When Run**.
+4. **Recreate Master Node:** Inside that automation, manually add the actions (Regex, Text, Save File) exactly as shown in the `MasterNode.png` screenshot provided in this repo.
+5. **Call the Worker:** Finally, add the **Run Shortcut** action at the very end of the automation to call the Worker shortcut you installed in Step 1.
+
+---
+
+## Approach 2: macOS Desktop App Sync (Legacy)
+
+If you prefer to sync your messages via your Mac (which syncs with your iPhone via iCloud), you can use the desktop script.
+
+### How It Works
+```text
 iPhone (SMS)  →  iCloud Sync  →  Mac chat.db  →  MTWallet Backend (AI parsing)
-                                                        ↓
-                                                  Transactions appear
-                                                  in your MTWallet app
 ```
+1. **iPhone** receives SMS from banks.
+2. **iCloud** syncs those SMS to your Mac's Messages app.
+3. This script reads the SMS from the local database (`chat.db`) in read-only mode.
+4. Sends them to MTWallet's backend where AI classifies transactions.
 
-1. Your **iPhone** receives SMS from banks (HDFC, ICICI, Kotak, etc.)
-2. **iCloud** syncs those SMS to your Mac's Messages app
-3. This script reads the SMS from the local database (read-only, safe)
-4. Sends them to MTWallet's backend where AI classifies transactions
-5. Transactions appear in your MTWallet dashboard
+### Setup (5 minutes)
 
-## Prerequisites
-
-- **macOS** (any recent version)
-- **Python 3** (pre-installed on macOS)
-- **iPhone** with Text Message Forwarding enabled
-- **MTWallet account** with an API key
-
-## Setup (5 minutes)
+**Prerequisites:** iPhone with Text Message Forwarding to Mac enabled, macOS, Python 3.
 
 ```bash
 git clone <repo-url>
-cd MTWallet/scaper
+cd MTWallet-scraper
 chmod +x install.sh
 ./install.sh
 ```
 
-The installer will walk you through:
+The installer will guide you through granting **Full Disk Access** (required to read the Messages database), configuring your API key, and setting up a background sync agent (runs every 60 minutes via `launchd`).
 
-1. ✅ Check prerequisites
-2. ✅ Guide you to enable iPhone Text Message Forwarding
-3. ✅ Set up Full Disk Access (needed to read Messages database)
-4. ✅ Ask for your API key (from MTWallet app → Settings)
-5. ✅ Install background sync (runs every 60 minutes via launchd)
-6. ✅ Run a test sync
+### Commands & Configuration
+- **Check sync status:** `python3 sms_sync.py --status`
+- **Force sync now:** `python3 sms_sync.py --sync`
+- **Config file:** `~/.mtwallet/config.json` (Stores API key, backend URL, batch size).
 
-That's it. Once installed, it runs silently in the background.
-
-## Commands
-
-```bash
-# Check sync status
-python3 sms_sync.py --status
-
-# Force sync now
-python3 sms_sync.py --sync
-
-# Preview SMS without sending
-python3 sms_sync.py --dry-run
-
-# Watch live logs
-python3 sms_sync.py --logs
-
-# Re-process all SMS from scratch
-python3 sms_sync.py --reset
-
-# Check if background agent is running
-./install.sh status
-
-# Update script (keeps your config)
-./install.sh update
-
-# Uninstall
-./install.sh uninstall
-```
-
-## Configuration
-
-Config file: `~/.mtwallet/config.json`
-
-```json
-{
-  "api_key": "your-api-key-here",
-  "backend_url": "https://mtwallet-backend-....azurewebsites.net",
-  "batch_size": 20,
-  "retry_attempts": 3,
-  "retry_delay_seconds": 5
-}
-```
-
-| Setting | Description | Default |
-|---------|-------------|---------|
-| `api_key` | Your MTWallet API key (from Settings page) | Required |
-| `backend_url` | Backend URL (pre-configured) | MTWallet server |
-| `batch_size` | Max SMS per sync | `20` |
-| `retry_attempts` | Retries on failure | `3` |
-
-### Changing your API key
-
-Edit the config file:
-
-```bash
-nano ~/.mtwallet/config.json
-```
-
-No restart needed — the script reads config fresh on every run.
-
-## Files
-
-| File | Purpose |
-|------|---------|
-| `~/.mtwallet/config.json` | Your configuration (API key, etc.) |
-| `~/.mtwallet/state.json` | Sync state (last processed message ID) |
-| `~/.mtwallet/sync.log` | Sync history and debug logs |
-| `~/.mtwallet/debug_messages.json` | Last batch of SMS (for debugging) |
-
-## Troubleshooting
-
-### "Permission denied" reading Messages database
-
-Grant Full Disk Access to `MTWalletSync.app`:
-1. System Settings → Privacy & Security → Full Disk Access
-2. Click + → Navigate to `MTWalletSync.app` in this folder
-3. Restart terminal
-
-### SMS not appearing on Mac
-
-Enable Text Message Forwarding on your iPhone:
-1. Settings → Messages → Text Message Forwarding
-2. Enable your Mac
-
-### "API key not configured"
-
-1. Open MTWallet app → Settings → API Key → Copy
-2. Run `./install.sh` again, or edit `~/.mtwallet/config.json`
-
-### Background sync not running
-
-```bash
-# Check status
-./install.sh status
-
-# Reinstall
-./install.sh update
-```
-
-## How the .app bundle works
-
-macOS only allows `.app` bundles in the Full Disk Access list (not raw scripts). `MTWalletSync.app` is a thin wrapper that:
-1. Gets granted Full Disk Access by macOS
-2. Runs `sms_sync.py` with that permission
-3. launchd launches it every 60 minutes
-
-## Security
-
-- The script opens `chat.db` in **read-only mode** — it cannot modify your messages
-- SMS is sent over **HTTPS** to the MTWallet backend
-- Your API key is stored locally in `~/.mtwallet/config.json`
-- The AI parsing happens server-side; only transaction data is stored
-- Non-financial SMS (personal messages, OTPs) are discarded by the AI
-
-## Uninstall
-
-```bash
-./install.sh uninstall
-```
-
-This stops the background sync and optionally removes all data.
+*Note: The script opens `chat.db` in read-only mode, and all AI parsing happens securely on your server backend.*
